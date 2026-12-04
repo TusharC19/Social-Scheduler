@@ -1,7 +1,10 @@
 import { Response } from "express";
+import mongoose from "mongoose";
 import { AuthRequest } from "../middlewares/authMiddlewware.js";
 import { Account } from "../models/Account.js";
 import zernio from "../config/zernio.js";
+
+const SUPPORTED_PLATFORMS = new Set(["twitter", "linkedin", "facebook", "instagram"]);
 
 
 // Get all accounts
@@ -20,8 +23,16 @@ export const getAccounts = async (req: AuthRequest, res: Response) : Promise<voi
 export const addAccount = async (req: AuthRequest, res: Response) : Promise<void> =>{
     try {
         const {platform, handle, avatarUrl} = req.body;
+        if (!platform || !SUPPORTED_PLATFORMS.has(String(platform))) {
+            res.status(400).json({ message: `Unsupported platform: ${platform}` });
+            return;
+        }
+        if (!handle || !String(handle).trim()) {
+            res.status(400).json({ message: "Account handle is required" });
+            return;
+        }
 
-        const account = await Account.create({user: req.user._id, platform, handle, avatarUrl });
+        const account = await Account.create({user: req.user._id, platform, handle: String(handle).trim(), avatarUrl });
         res.status(201).json(account)
     } catch (error: any) {
         res.status(500).json({ message: error?.message || "Server error" });
@@ -32,6 +43,10 @@ export const addAccount = async (req: AuthRequest, res: Response) : Promise<void
 // DELETE /api/accounts/:id
 export const disconnectAccount = async (req: AuthRequest, res: Response) : Promise<void> =>{
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            res.status(400).json({ message: "Invalid account ID" });
+            return;
+        }
         const account = await Account.findOne({_id: req.params.id, user: req.user._id});
         if(!account){
             res.status(404).json({ message: "Account not found" });

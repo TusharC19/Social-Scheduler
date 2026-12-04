@@ -50,7 +50,11 @@ const AIComposer = () => {
                 generateImage,
             });
 
-            toast.success("Post & image generated successfully!", { id: toastId });
+            if (res.data?.imageError) {
+                toast.success("Post text generated, but image failed: " + res.data.imageError, { id: toastId, duration: 6000 });
+            } else {
+                toast.success("Post & image generated successfully!", { id: toastId });
+            }
             if (res.data) {
                 setGenerations((prev) => [res.data, ...prev]);
             }

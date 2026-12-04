@@ -1,9 +1,24 @@
 import { Link } from "react-router-dom";
 
-const footerLinks = {
-    Product: ["Features", "How it works", "Pricing", "Changelog"],
-    Company: ["About", "Blog", "Careers", "Press"],
-    Legal: ["Privacy", "Terms", "Security", "Cookies"],
+interface FooterLink {
+    label: string;
+    href?: string;
+    to?: string;
+}
+
+const footerLinks: Record<string, FooterLink[]> = {
+    Product: [
+        { label: "Features", href: "#features" },
+        { label: "How it works", href: "#how-it-works" },
+        { label: "Pricing", href: "#pricing" },
+        { label: "Dashboard", to: "/dashboard" },
+    ],
+    Workspace: [
+        { label: "AI Composer", to: "/ai-composer" },
+        { label: "Post Scheduler", to: "/schedule" },
+        { label: "Connected Accounts", to: "/accounts" },
+        { label: "Sign In", to: "/login" },
+    ],
 };
 
 export default function Footer() {
@@ -26,10 +41,16 @@ export default function Footer() {
                             <div className="text-xs font-semibold uppercase tracking-widest mb-5 text-gray-600">{category}</div>
                             <ul className="space-y-1">
                                 {links.map((link) => (
-                                    <li key={link}>
-                                        <a href="#" className="text-sm text-gray-500 hover:text-gray-900">
-                                            {link}
-                                        </a>
+                                    <li key={link.label}>
+                                        {link.to ? (
+                                            <Link to={link.to} className="text-sm text-gray-500 hover:text-gray-900">
+                                                {link.label}
+                                            </Link>
+                                        ) : (
+                                            <a href={link.href} className="text-sm text-gray-500 hover:text-gray-900">
+                                                {link.label}
+                                            </a>
+                                        )}
                                     </li>
                                 ))}
                             </ul>
@@ -41,11 +62,11 @@ export default function Footer() {
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-8" style={{ borderTop: "1px solid rgba(0,0,0,0.07)" }}>
                     <p className="text-xs text-gray-400">© {new Date().getFullYear()} Scheduler. All rights reserved.</p>
                     <div className="flex items-center gap-6">
-                        <a href="#" className="text-xs text-gray-400 hover:text-gray-700">
-                            Privacy Policy
+                        <a href="#features" className="text-xs text-gray-400 hover:text-gray-700">
+                            Features
                         </a>
-                        <a href="#" className="text-xs text-gray-400 hover:text-gray-700">
-                            Terms of Service
+                        <a href="#pricing" className="text-xs text-gray-400 hover:text-gray-700">
+                            Pricing
                         </a>
                         <Link to="/login" className="text-xs text-gray-400 hover:text-gray-700">
                             Sign In

@@ -83,7 +83,7 @@ const Accounts = () => {
         }
     };
 
-    const connectedIds = accounts.map((a) => a.platform);
+    const connectedIds = accounts.filter((a) => a.status === "connected").map((a) => a.platform);
 
     return (
         <div className="space-y-8 max-w-4xl">

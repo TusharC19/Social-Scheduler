@@ -20,7 +20,11 @@ export const initScheduler = () => {
                     });
 
                     if (accounts.length === 0) {
-                        console.log(`No connected Zernio accounts found for post ${post._id}`);
+                        const msg = "No connected Zernio accounts found for selected platforms";
+                        console.log(`${msg} (post ${post._id})`);
+                        post.status = "failed";
+                        post.errorMessage = msg;
+                        await post.save();
                         continue;
                     }
                     const zernioPlatforms = accounts.map((acc) => ({
@@ -50,6 +54,7 @@ export const initScheduler = () => {
                     console.log(`Zernio post created: ${publishedPost._id || publishedPost.id}`);
 
                     post.status = "published";
+                    post.errorMessage = undefined;
                     await post.save();
 
                     await ActivityLog.create({
@@ -60,8 +65,10 @@ export const initScheduler = () => {
                     });
 
                 } catch (err: any) {
-                    console.error(`Failed to publish post ${post._id} :`, err?.response?.data || err?.message);
+                    const errMsg = err?.response?.data?.message || err?.message || "Failed to publish post";
+                    console.error(`Failed to publish post ${post._id} :`, err?.response?.data || errMsg);
                     post.status = "failed";
+                    post.errorMessage = errMsg;
                     await post.save();
                 }
             }

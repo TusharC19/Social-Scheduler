@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { PLATFORMS } from "../assets/assets";
-import { ArrowRightIcon, CalendarDaysIcon, CalendarIcon, ClockIcon, SendIcon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightIcon, CalendarDaysIcon, CalendarIcon, ClockIcon, RotateCcwIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
 import api from "../api/axios";
 import toast from "react-hot-toast";
 
@@ -32,6 +32,29 @@ const Scheduler = () => {
 
     const scheduled = posts.filter((p) => p.status === "scheduled");
     const published = posts.filter((p) => p.status === "published");
+    const failed = posts.filter((p) => p.status === "failed");
+
+    const handleDeletePost = async (postId: string) => {
+        try {
+            await api.delete(`/api/posts/${postId}`);
+            toast.success("Post deleted");
+            await fetchPosts();
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            toast.error(msg || "Failed to delete post");
+        }
+    };
+
+    const handleRetryPost = async (postId: string) => {
+        try {
+            await api.post(`/api/posts/${postId}/retry`);
+            toast.success("Post re-queued for publishing");
+            await fetchPosts();
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            toast.error(msg || "Failed to retry post");
+        }
+    };
 
     const togglePlatform = (id: string) =>
         setSelectedPlatforms((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
@@ -271,6 +294,14 @@ const Scheduler = () => {
                                             <span className="text-xs text-slate-400">
                                                 {new Date(post.scheduledFor).toLocaleString()}
                                             </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeletePost(post._id)}
+                                                title="Delete scheduled post"
+                                                className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
+                                            >
+                                                <Trash2Icon className="size-3.5" />
+                                            </button>
                                         </div>
                                     </div>
                                     <p className="text-sm text-slate-500 line-clamp-2 max-w-md">{post.content}</p>
@@ -279,6 +310,59 @@ const Scheduler = () => {
                         )}
                     </div>
                 </div>
+
+                {/* Failed */}
+                {failed.length > 0 && (
+                    <div className="bg-white rounded-2xl border border-red-200 overflow-hidden">
+                        <div className="flex items-center gap-2.5 px-5 py-4 border-b border-red-100 bg-red-50/40">
+                            <AlertTriangleIcon className="size-4 text-red-500" />
+                            <h3 className="text-red-900 text-sm font-medium">Failed</h3>
+                            <span className="ml-auto text-xs font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded-full">
+                                {failed.length}
+                            </span>
+                        </div>
+                        <div className="max-h-64 overflow-y-auto divide-y divide-red-50">
+                            {failed.map((post) => (
+                                <div key={post._id} className="px-5 py-4 hover:bg-red-50/30 transition-colors">
+                                    <div className="flex items-center justify-between mb-2">
+                                        <div className="flex gap-1.5 items-center">
+                                            {post.platforms?.map((pl: string) => {
+                                                const meta = PLATFORMS.find((p) => p.id === pl);
+                                                return meta ? <meta.icon key={pl} className="size-3.5 text-slate-400" /> : null;
+                                            })}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs text-slate-400">
+                                                {new Date(post.scheduledFor).toLocaleString()}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRetryPost(post._id)}
+                                                title="Retry publishing"
+                                                className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-2 py-1 rounded-md transition-colors cursor-pointer"
+                                            >
+                                                <RotateCcwIcon className="size-3" />
+                                                Retry
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeletePost(post._id)}
+                                                title="Delete failed post"
+                                                className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
+                                            >
+                                                <Trash2Icon className="size-3.5" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p className="text-sm text-slate-600 line-clamp-2">{post.content}</p>
+                                    {post.errorMessage && (
+                                        <p className="text-xs text-red-600 mt-1.5">{post.errorMessage}</p>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* Published */}
                 <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">

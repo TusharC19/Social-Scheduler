@@ -13,6 +13,10 @@ const generateToken = (id: string)=>{
 export const registerUser = async (req:Request, res: Response): Promise<void> => {
     try {
         const { name, email, password } = req.body;
+        if (!name || !email || !password) {
+            res.status(400).json({ message: "Name, email, and password are required" });
+            return;
+        }
         const userExists = await User.findOne({email})
         if(userExists){
             res.status(400).json({message: "User already exists"})
@@ -38,6 +42,10 @@ export const registerUser = async (req:Request, res: Response): Promise<void> =>
 export const loginUser = async (req:Request, res: Response): Promise<void> => {
     try {
         const { email, password } = req.body;
+        if (!email || !password) {
+            res.status(400).json({ message: "Email and password are required" });
+            return;
+        }
 
         const user = await User.findOne({email})
 

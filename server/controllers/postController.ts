@@ -112,7 +112,7 @@ export const getGenerations = async (req: AuthRequest, res: Response): Promise<v
 // GET /api/posts
 export const getPosts = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const posts = await Post.find({ user: req.user._id });
+        const posts = await Post.find({ user: req.user._id }).sort({ scheduledFor: -1, createdAt: -1 });
         res.json(posts);
     } catch (error: any) {
         res.status(500).json({ message: error?.message || "Server error" });
@@ -133,6 +133,19 @@ export const schedulePost = async (req: AuthRequest, res: Response): Promise<voi
             } catch (e) {
                 parsedPlatforms = platforms.split(",");
             }
+        }
+
+        if (!content || !String(content).trim()) {
+            res.status(400).json({ message: "Post content is required" });
+            return;
+        }
+        if (!Array.isArray(parsedPlatforms) || parsedPlatforms.length === 0) {
+            res.status(400).json({ message: "At least one platform is required" });
+            return;
+        }
+        if (!scheduledFor) {
+            res.status(400).json({ message: "Scheduled date/time is required" });
+            return;
         }
 
         let mediaUrl: string | undefined = req.body.mediaUrl;
@@ -165,6 +178,46 @@ export const schedulePost = async (req: AuthRequest, res: Response): Promise<voi
         });
         res.status(201).json(post);
 
+    } catch (error: any) {
+        res.status(500).json({ message: error?.message || "Server error" });
+    }
+};
+
+// Retry a failed post
+// POST /api/posts/:id/retry
+export const retryPost = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const post = await Post.findOne({ _id: req.params.id, user: req.user._id });
+        if (!post) {
+            res.status(404).json({ message: "Post not found" });
+            return;
+        }
+        if (post.status !== "failed") {
+            res.status(400).json({ message: "Only failed posts can be retried" });
+            return;
+        }
+
+        post.status = "scheduled";
+        post.scheduledFor = req.body?.scheduledFor ? new Date(req.body.scheduledFor) : new Date();
+        post.errorMessage = undefined;
+        await post.save();
+
+        res.json(post);
+    } catch (error: any) {
+        res.status(500).json({ message: error?.message || "Server error" });
+    }
+};
+
+// Delete a scheduled or failed post
+// DELETE /api/posts/:id
+export const deletePost = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const post = await Post.findOneAndDelete({ _id: req.params.id, user: req.user._id });
+        if (!post) {
+            res.status(404).json({ message: "Post not found" });
+            return;
+        }
+        res.json({ message: "Post deleted successfully" });
     } catch (error: any) {
         res.status(500).json({ message: error?.message || "Server error" });
     }

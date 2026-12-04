@@ -40,6 +40,11 @@ export const generatePost = async (req: AuthRequest, res: Response): Promise<voi
     try {
         const { prompt, tone, generateImage } = req.body;
 
+        if (!prompt || !String(prompt).trim()) {
+            res.status(400).json({ message: "Prompt is required" });
+            return;
+        }
+
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {
             res.status(400).json({ message: "Gemini API Key is missing. Please add it to your server/.env file." });
@@ -47,10 +52,11 @@ export const generatePost = async (req: AuthRequest, res: Response): Promise<voi
         }
 
         const ai = new GoogleGenAI({ apiKey });
+        const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
         // Generate Text
         const textResponse = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model,
             contents: `Generate a social media post based on this prompt: "${prompt}". 
             Tone: ${tone}. 
             Include relevant hashtags.

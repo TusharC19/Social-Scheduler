@@ -18,7 +18,7 @@ Social Scheduler is a full-stack SaaS application engineered to streamline the e
 
 | Service | Platform | Live URL |
 | :--- | :--- | :--- |
-| **Frontend Application** | Vercel | [https://social-scheduler-bay-nine.vercel.app/login](https://social-scheduler-bay-nine.vercel.app/login) |
+| **Frontend Application** | Vercel | [https://social-scheduler-bay-nine.vercel.app](https://social-scheduler-bay-nine.vercel.app) |
 | **Backend API** | Render | [https://social-scheduler-backend-q6nu.onrender.com/](https://social-scheduler-backend-q6nu.onrender.com/) |
 
 > **Note**: The backend is hosted on Render, so the first request after a period of inactivity may take a few seconds to wake the service, and scheduled cron jobs run while the instance is active.

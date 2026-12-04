@@ -11,7 +11,11 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
     if (req.headers.authorization && req.headers.authorization.startsWith("Bearer")) {
         try {
             const token = req.headers.authorization.split(" ")[1];
-            const decoded: any = jwt.verify(token, process.env.JWT_SECRET || "fallback_secret");
+            const secret = process.env.JWT_SECRET;
+            if (!secret) {
+                throw new Error("JWT_SECRET is not configured");
+            }
+            const decoded: any = jwt.verify(token, secret);
             req.user = await User.findById(decoded.id).select("-password");
             if (!req.user) {
                 res.status(401).json({ message: "Not authorized, user not found" });

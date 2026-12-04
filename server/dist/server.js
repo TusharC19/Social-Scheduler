@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from 'express';
 import cors from "cors";
+import multer from "multer";
 import connectDB from "./config/db.js";
 import authRouter from "./routes/authRoutes.js";
 import socialAuthRouter from "./routes/socialAuthRoutes.js";
@@ -8,11 +9,30 @@ import accountRouter from "./routes/accountRoutes.js";
 import postRouter from "./routes/postRoutes.js";
 import activityRouter from "./routes/activityRoutes.js";
 import { initScheduler } from "./services/schedulerService.js";
+if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is not configured");
+}
 const app = express();
 // Database connection
 await connectDB();
 // Middleware
-app.use(cors());
+const allowedOrigins = [
+    process.env.CLIENT_URL,
+    "http://localhost:5173"
+]
+    .filter((origin) => Boolean(origin))
+    .map((origin) => origin.replace(/\/+$/, ""));
+app.use(cors({
+    origin: (origin, callback) => {
+        const normalizedOrigin = origin?.replace(/\/+$/, "");
+        if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
+            callback(null, true);
+        }
+        else {
+            callback(new Error("Not allowed by CORS"));
+        }
+    }
+}));
 app.use(express.json());
 const port = process.env.PORT || 3000;
 app.get('/', (_req, res) => {
@@ -28,7 +48,16 @@ initScheduler();
 // Global Error Handler
 app.use((err, _req, res, _next) => {
     console.error(err);
-    res.status(500).send(err?.response?.data?.message || err?.message);
+    if (err instanceof multer.MulterError) {
+        const msg = err.code === "LIMIT_FILE_SIZE" ? "File too large (max 25MB)" : err.message;
+        res.status(400).json({ message: msg });
+        return;
+    }
+    if (err?.statusCode === 400 || err?.message?.startsWith("Unsupported file type")) {
+        res.status(400).json({ message: err.message });
+        return;
+    }
+    res.status(500).json({ message: err?.response?.data?.message || err?.message || "Server error" });
 });
 app.listen(port, () => {
     console.log(`Server is running at http://localhost:${port}`);

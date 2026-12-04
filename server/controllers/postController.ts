@@ -1,37 +1,79 @@
 import { Response } from "express";
+import mongoose from "mongoose";
 import { AuthRequest } from "../middlewares/authMiddlewware.js";
 import { GoogleGenAI } from "@google/genai";
 import { cloudinary } from "../config/cloudinary.js";
 import { Generation } from "../models/Generation.js";
 import { Post } from "../models/Post.js";
 
-// Helper to generate image using Pollinations.ai (FLUX / SDXL) and upload to Cloudinary.
-// 100% Free, no credit card or API key required, with generous unlimited usage.
+const SUPPORTED_TONES = new Set(["Professional", "Creative", "Funny", "Minimalist", "Excited"]);
+const SUPPORTED_PLATFORMS = new Set(["twitter", "linkedin", "facebook", "instagram"]);
+const ALLOWED_CREATE_STATUSES = new Set(["draft", "scheduled"]);
+
+const uploadBufferToCloudinary = (buffer: Buffer, folder: string): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+            { folder, resource_type: "image" },
+            (error, result) => {
+                if (error) reject(error);
+                else if (!result?.secure_url) reject(new Error("Cloudinary returned no URL"));
+                else resolve(result.secure_url);
+            }
+        );
+        stream.end(buffer);
+    });
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const fetchPollinationsImageBuffer = async (url: string, headers?: Record<string, string>): Promise<Buffer> => {
+    const response = await fetch(url, headers ? { headers } : undefined);
+    const contentType = response.headers.get("content-type") || "";
+    if (response.ok && contentType.startsWith("image/")) {
+        return Buffer.from(await response.arrayBuffer());
+    }
+
+    const errBody = await response.text().catch(() => "");
+    const error = new Error(`Pollinations returned ${response.status} (${contentType}): ${errBody.slice(0, 200)}`) as Error & {
+        status?: number;
+        retryAfterMs?: number;
+    };
+    error.status = response.status;
+    const retryMatch = errBody.match(/Retry after (\d+)s/i);
+    if (retryMatch) {
+        error.retryAfterMs = (Number(retryMatch[1]) + 2) * 1000;
+    }
+    throw error;
+};
+
+// Helper to generate image using Pollinations.ai and upload to Cloudinary.
 const generateAndUploadImage = async (prompt: string): Promise<string> => {
-    // Clean prompt to avoid URL encoding issues
     const cleanPrompt = prompt.replace(/[^\w\s,.-]/gi, " ").trim().slice(0, 400);
     const encodedPrompt = encodeURIComponent(cleanPrompt);
     const seed = Math.floor(Math.random() * 10000000);
 
-    // Primary: FLUX model (state-of-the-art photorealistic image generation)
-    const fluxUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&model=flux&seed=${seed}&nologo=true`;
+    const pollinationsKey = process.env.POLLINATIONS_API_KEY;
+    const url = pollinationsKey
+        ? `https://gen.pollinations.ai/image/${encodedPrompt}?width=1024&height=1024&model=flux&seed=${seed}&nologo=true`
+        : `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&seed=${seed}&nologo=true`;
+    const headers = pollinationsKey ? { Authorization: `Bearer ${pollinationsKey}` } : undefined;
 
+    let imageBuffer: Buffer;
     try {
-        const uploadResult = await cloudinary.uploader.upload(fluxUrl, {
-            folder: "ai-generations",
-            resource_type: "image",
-        });
-        return uploadResult.secure_url;
-    } catch (primaryErr: any) {
-        console.warn("FLUX image generation error, falling back to standard model:", primaryErr?.message || primaryErr);
-        // Fallback: standard Pollinations model
-        const fallbackUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&seed=${seed}&nologo=true`;
-        const fallbackResult = await cloudinary.uploader.upload(fallbackUrl, {
-            folder: "ai-generations",
-            resource_type: "image",
-        });
-        return fallbackResult.secure_url;
+        imageBuffer = await fetchPollinationsImageBuffer(url, headers);
+    } catch (err: any) {
+        // Respect Pollinations free-tier cooldown (402/429/503) and retry once automatically
+        if (err?.status === 402 || err?.status === 429 || err?.status === 503) {
+            const waitMs = Math.min(err?.retryAfterMs || (err?.status === 503 ? 12000 : 46000), 50000);
+            console.warn(`Pollinations rate/capacity limit (${err.status}), waiting ${Math.round(waitMs / 1000)}s to retry...`);
+            await sleep(waitMs);
+            imageBuffer = await fetchPollinationsImageBuffer(url, headers);
+        } else {
+            throw err;
+        }
     }
+
+    return await uploadBufferToCloudinary(imageBuffer, "ai-generations");
 };
 
 // Generate post
@@ -42,6 +84,11 @@ export const generatePost = async (req: AuthRequest, res: Response): Promise<voi
 
         if (!prompt || !String(prompt).trim()) {
             res.status(400).json({ message: "Prompt is required" });
+            return;
+        }
+        const selectedTone = tone ? String(tone) : "Professional";
+        if (!SUPPORTED_TONES.has(selectedTone)) {
+            res.status(400).json({ message: `Unsupported tone: ${selectedTone}` });
             return;
         }
 
@@ -78,11 +125,13 @@ export const generatePost = async (req: AuthRequest, res: Response): Promise<voi
         }
 
         let mediaUrl = "";
+        let imageError = "";
         if (generateImage) {
             try {
                 mediaUrl = await generateAndUploadImage(imagePrompt || prompt);
             } catch (err: any) {
-                console.error("Image generation failed:", err?.message || err);
+                imageError = err?.message || "Image generation/upload failed";
+                console.error("Image generation failed:", imageError);
             }
         }
 
@@ -93,10 +142,13 @@ export const generatePost = async (req: AuthRequest, res: Response): Promise<voi
             content,
             mediaUrl,
             mediaType: mediaUrl ? "image" : undefined,
-            tone,
+            tone: selectedTone,
         });
 
-        res.json(generation);
+        res.json({
+            ...generation.toObject(),
+            ...(imageError ? { imageError } : {}),
+        });
 
     } catch (error: any) {
         res.status(500).json({ message: error?.message || "Server error" });
@@ -149,10 +201,30 @@ export const schedulePost = async (req: AuthRequest, res: Response): Promise<voi
             res.status(400).json({ message: "At least one platform is required" });
             return;
         }
+        const invalidPlatforms = parsedPlatforms.filter((p) => !SUPPORTED_PLATFORMS.has(String(p)));
+        if (invalidPlatforms.length > 0) {
+            res.status(400).json({ message: `Unsupported platform(s): ${invalidPlatforms.join(", ")}` });
+            return;
+        }
         if (!scheduledFor) {
             res.status(400).json({ message: "Scheduled date/time is required" });
             return;
         }
+        const parsedScheduledFor = new Date(scheduledFor);
+        if (Number.isNaN(parsedScheduledFor.getTime())) {
+            res.status(400).json({ message: "Invalid scheduledFor date" });
+            return;
+        }
+        if (parsedScheduledFor.getTime() < Date.now() - 60_000) {
+            res.status(400).json({ message: "Scheduled time must be in the future" });
+            return;
+        }
+        const rawStatus = status ? String(status) : "scheduled";
+        if (!ALLOWED_CREATE_STATUSES.has(rawStatus)) {
+            res.status(400).json({ message: `Invalid post status: ${rawStatus}` });
+            return;
+        }
+        const postStatus = rawStatus as "draft" | "scheduled";
 
         let mediaUrl: string | undefined = req.body.mediaUrl;
         let mediaType: "image" | "video" | undefined = req.body.mediaType;
@@ -175,12 +247,12 @@ export const schedulePost = async (req: AuthRequest, res: Response): Promise<voi
 
         const post = await Post.create({
             user: req.user._id,
-            content,
+            content: String(content).trim(),
             platforms: parsedPlatforms,
             mediaUrl,
             mediaType,
-            scheduledFor,
-            status,
+            scheduledFor: parsedScheduledFor,
+            status: postStatus,
         });
         res.status(201).json(post);
 
@@ -193,6 +265,10 @@ export const schedulePost = async (req: AuthRequest, res: Response): Promise<voi
 // POST /api/posts/:id/retry
 export const retryPost = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            res.status(400).json({ message: "Invalid post ID" });
+            return;
+        }
         const post = await Post.findOne({ _id: req.params.id, user: req.user._id });
         if (!post) {
             res.status(404).json({ message: "Post not found" });
@@ -203,8 +279,14 @@ export const retryPost = async (req: AuthRequest, res: Response): Promise<void> 
             return;
         }
 
+        const retryDate = req.body?.scheduledFor ? new Date(req.body.scheduledFor) : new Date();
+        if (Number.isNaN(retryDate.getTime())) {
+            res.status(400).json({ message: "Invalid scheduledFor date" });
+            return;
+        }
+
         post.status = "scheduled";
-        post.scheduledFor = req.body?.scheduledFor ? new Date(req.body.scheduledFor) : new Date();
+        post.scheduledFor = retryDate;
         post.errorMessage = undefined;
         await post.save();
 
@@ -218,6 +300,10 @@ export const retryPost = async (req: AuthRequest, res: Response): Promise<void> 
 // DELETE /api/posts/:id
 export const deletePost = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            res.status(400).json({ message: "Invalid post ID" });
+            return;
+        }
         const post = await Post.findOneAndDelete({ _id: req.params.id, user: req.user._id });
         if (!post) {
             res.status(404).json({ message: "Post not found" });

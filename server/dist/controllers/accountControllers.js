@@ -1,5 +1,7 @@
+import mongoose from "mongoose";
 import { Account } from "../models/Account.js";
 import zernio from "../config/zernio.js";
+const SUPPORTED_PLATFORMS = new Set(["twitter", "linkedin", "facebook", "instagram"]);
 // Get all accounts
 // GET /api/accounts
 export const getAccounts = async (req, res) => {
@@ -16,7 +18,15 @@ export const getAccounts = async (req, res) => {
 export const addAccount = async (req, res) => {
     try {
         const { platform, handle, avatarUrl } = req.body;
-        const account = await Account.create({ user: req.user._id, platform, handle, avatarUrl });
+        if (!platform || !SUPPORTED_PLATFORMS.has(String(platform))) {
+            res.status(400).json({ message: `Unsupported platform: ${platform}` });
+            return;
+        }
+        if (!handle || !String(handle).trim()) {
+            res.status(400).json({ message: "Account handle is required" });
+            return;
+        }
+        const account = await Account.create({ user: req.user._id, platform, handle: String(handle).trim(), avatarUrl });
         res.status(201).json(account);
     }
     catch (error) {
@@ -27,6 +37,10 @@ export const addAccount = async (req, res) => {
 // DELETE /api/accounts/:id
 export const disconnectAccount = async (req, res) => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            res.status(400).json({ message: "Invalid account ID" });
+            return;
+        }
         const account = await Account.findOne({ _id: req.params.id, user: req.user._id });
         if (!account) {
             res.status(404).json({ message: "Account not found" });

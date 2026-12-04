@@ -30,7 +30,7 @@ const Scheduler = () => {
         return () => clearInterval(interval);
     }, []);
 
-    const scheduled = posts.filter((p) => p.status === "scheduled");
+    const scheduled = posts.filter((p) => p.status === "scheduled" || p.status === "processing");
     const published = posts.filter((p) => p.status === "published");
     const failed = posts.filter((p) => p.status === "failed");
 

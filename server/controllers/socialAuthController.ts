@@ -4,38 +4,26 @@ import { User } from "../models/User.js";
 import { Account } from "../models/Account.js";
 import { AuthRequest } from "../middlewares/authMiddlewware.js";
 
-// Helper to ensure user has a Zernio Profile.
+const SUPPORTED_PLATFORMS = ["twitter", "linkedin", "facebook", "instagram"] as const;
+
+// Helper to ensure user has an isolated Zernio Profile.
 const getOrCreateZernioProfile = async (user: any): Promise<string> => {
     if (user.zernioProfileId) {
         return user.zernioProfileId;
     }
 
     try {
-        try {
-            const createResult = await zernio.profiles.createProfile({
-                body: { name: `${user.name || user.email}'s workspace` } as any,
-            });
-            const created = (createResult.data as any)?.profile || createResult.data;
-            const createdId = created?._id || created?.id;
-            if (createdId) {
-                await User.findByIdAndUpdate(user._id, { zernioProfileId: createdId });
-                return createdId;
-            }
-        } catch (createErr: any) {
-            console.warn("Could not create dedicated Zernio profile, checking existing profiles:", createErr?.message || createErr);
+        const createResult = await zernio.profiles.createProfile({
+            body: { name: `${user.name || user.email}'s workspace` } as any,
+        });
+        const created = (createResult.data as any)?.profile || createResult.data;
+        const createdId = created?._id || created?.id;
+        if (!createdId) {
+            throw new Error("Failed to create Zernio profile — no profile ID returned");
         }
 
-        const result = await zernio.profiles.listProfiles();
-        const data = result.data as any;
-        const profiles: any[] = Array.isArray(data) ? data : data?.profiles || data?.data || [];
-
-        if (profiles.length > 0) {
-            const pid = profiles[0]._id || profiles[0].id;
-            await User.findByIdAndUpdate(user._id, { zernioProfileId: pid });
-            return pid;
-        }
-
-        throw new Error("Failed to get or create Zernio profile — no profile ID returned");
+        await User.findByIdAndUpdate(user._id, { zernioProfileId: createdId });
+        return createdId;
     } catch (error: any) {
         console.error("getOrCreateZernioProfile Error:", error?.message || error);
         throw error;
@@ -45,13 +33,18 @@ const getOrCreateZernioProfile = async (user: any): Promise<string> => {
 
 // Generate OAuth authorization URL
 // GET /api/oauth/:platform/url
-export const generateAuthUrl = async (req: AuthRequest, res: Response) : Promise<void>=> {
+export const generateAuthUrl = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const {platform} = req.params;
+        const platform = String(req.params.platform || "").toLowerCase();
+        if (!SUPPORTED_PLATFORMS.includes(platform as (typeof SUPPORTED_PLATFORMS)[number])) {
+            res.status(400).json({ message: `Unsupported platform: ${platform}` });
+            return;
+        }
+
         const profileId = await getOrCreateZernioProfile(req.user);
 
-        const origin = req.headers.origin || process.env.CLIENT_URL || "http://localhost:5173";
-        const redirectUrl = `${origin}/accounts`;
+        const clientUrl = (process.env.CLIENT_URL || req.headers.origin || "http://localhost:5173").replace(/\/+$/, "");
+        const redirectUrl = `${clientUrl}/accounts`;
 
         const result = await zernio.connect.getConnectUrl({
             path: {platform: platform as any},
